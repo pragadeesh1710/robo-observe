@@ -1,0 +1,51 @@
+"""FastAPI application factory and entrypoint for Robo-Observe."""
+
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.api.v1.health import router as health_router
+from app.config import Settings, get_settings
+from app.db.init_db import init_db
+from app.db.session import create_db_engine
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    """Build and configure the FastAPI application instance."""
+    runtime_settings = settings if settings is not None else get_settings()
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        # Initialise database tables and FTS5 triggers during startup.
+        # Errors are intentionally not swallowed so failure is evident immediately.
+        target_engine = create_db_engine(runtime_settings.database_url)
+        init_db(target_engine)
+        yield
+
+    application = FastAPI(
+        title="Robo-Observe API",
+        version="0.1.0",
+        description=(
+            "Backend foundation for Robo-Observe — AI-Assisted Robotics "
+            "Observability & Log Diagnostics Platform."
+        ),
+        lifespan=lifespan,
+    )
+
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=runtime_settings.cors_origins_list,
+        allow_credentials=False,
+        allow_methods=["GET", "OPTIONS"],
+        allow_headers=["*"],
+    )
+
+    if settings is not None:
+        application.dependency_overrides[get_settings] = lambda: runtime_settings
+
+    application.include_router(health_router, prefix="/api/v1")
+    return application
+
+
+app = create_app()

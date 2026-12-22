@@ -1,0 +1,6 @@
+{
+  "name": "Robo-Observe",
+  "description": "AI-Assisted Robotics Observability & Log Diagnostics Platform — Week 1 application foundation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
