@@ -4,6 +4,7 @@
  */
 
 import { BackendStatusPanel } from './components/BackendStatusPanel';
+import { FileUploadWorkspace } from './components/FileUploadWorkspace';
 import { StageOverview } from './components/StageOverview';
 import { PERSISTENT_DISCLAIMER } from './config/env';
 import {
@@ -61,6 +62,9 @@ export default function App({ healthOptions }: AppProps) {
         </section>
 
         <BackendStatusPanel state={healthState} />
+        <div className="mb-8">
+          <FileUploadWorkspace />
+        </div>
         <StageOverview />
       </main>
 

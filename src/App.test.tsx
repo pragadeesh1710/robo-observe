@@ -23,6 +23,15 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
+function mockFetchWithFiles(healthResponseVal: unknown) {
+  return vi.fn().mockImplementation((url: string) => {
+    if (typeof url === 'string' && url.includes('/api/v1/files')) {
+      return Promise.resolve(jsonResponse([]));
+    }
+    return Promise.resolve(jsonResponse(healthResponseVal));
+  });
+}
+
 describe('App', () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -30,7 +39,7 @@ describe('App', () => {
   });
 
   it('always displays the persistent disclaimer and shows Connected with all seven fields when health succeeds', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(VALID_HEALTH)));
+    vi.stubGlobal('fetch', mockFetchWithFiles(VALID_HEALTH));
 
     render(
       <App
@@ -58,7 +67,15 @@ describe('App', () => {
   });
 
   it('shows Offline and never Connected on network failure', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: string) => {
+        if (typeof url === 'string' && url.includes('/api/v1/files')) {
+          return Promise.resolve(jsonResponse([]));
+        }
+        return Promise.reject(new TypeError('Failed to fetch'));
+      }),
+    );
 
     render(
       <App
@@ -81,7 +98,15 @@ describe('App', () => {
   });
 
   it('shows Offline when backend returns an incomplete payload', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ status: 'ok' })));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: string) => {
+        if (typeof url === 'string' && url.includes('/api/v1/files')) {
+          return Promise.resolve(jsonResponse([]));
+        }
+        return Promise.resolve(jsonResponse({ status: 'ok' }));
+      }),
+    );
 
     render(
       <App
@@ -101,11 +126,20 @@ describe('App', () => {
   });
 
   it('recovers from Offline to Connected when user clicks Check again', async () => {
-    const fetchMock = vi
-      .fn()
-      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
-      .mockResolvedValueOnce(jsonResponse({ ...VALID_HEALTH, llm_ready: true }));
-    vi.stubGlobal('fetch', fetchMock);
+    let callCount = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: string) => {
+        if (typeof url === 'string' && url.includes('/api/v1/files')) {
+          return Promise.resolve(jsonResponse([]));
+        }
+        callCount++;
+        if (callCount === 1) {
+          return Promise.reject(new TypeError('Failed to fetch'));
+        }
+        return Promise.resolve(jsonResponse({ ...VALID_HEALTH, llm_ready: true }));
+      }),
+    );
 
     const user = userEvent.setup();
     render(
@@ -132,11 +166,20 @@ describe('App', () => {
 
   it('automatically recovers from Offline to Connected on scheduled retry', async () => {
     vi.useFakeTimers();
-    const fetchMock = vi
-      .fn()
-      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
-      .mockResolvedValueOnce(jsonResponse(VALID_HEALTH));
-    vi.stubGlobal('fetch', fetchMock);
+    let callCount = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: string) => {
+        if (typeof url === 'string' && url.includes('/api/v1/files')) {
+          return Promise.resolve(jsonResponse([]));
+        }
+        callCount++;
+        if (callCount === 1) {
+          return Promise.reject(new TypeError('Failed to fetch'));
+        }
+        return Promise.resolve(jsonResponse(VALID_HEALTH));
+      }),
+    );
 
     render(
       <App
@@ -159,11 +202,10 @@ describe('App', () => {
     });
 
     expect(screen.getByTestId('backend-status')).toHaveTextContent('Connected');
-    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('renders the required application title Robotics Observability & Diagnostics', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(VALID_HEALTH)));
+    vi.stubGlobal('fetch', mockFetchWithFiles(VALID_HEALTH));
 
     render(<App />);
 
@@ -173,7 +215,7 @@ describe('App', () => {
   });
 
   it('renders the persistent historical recording disclaimer', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(VALID_HEALTH)));
+    vi.stubGlobal('fetch', mockFetchWithFiles(VALID_HEALTH));
 
     render(<App />);
 

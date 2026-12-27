@@ -4,11 +4,13 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.v1.health import router as health_router
+from app.ingestion.routes import router as ingestion_router
 from app.config import Settings, get_settings
 from app.db.init_db import init_db
-from app.db.session import create_db_engine, engine as default_engine
+from app.db.session import create_db_engine, get_db, engine as default_engine
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -31,7 +33,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             yield
         finally:
-            app_engine.dispose()
+            if not use_default_engine:
+                app_engine.dispose()
 
     application = FastAPI(
         title="Robo-Observe API",
@@ -55,7 +58,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     if settings is not None:
         application.dependency_overrides[get_settings] = lambda: runtime_settings
 
+    if not use_default_engine:
+        custom_session_factory = sessionmaker(
+            autocommit=False,
+            autoflush=False,
+            bind=app_engine,
+            class_=Session,
+            expire_on_commit=False,
+        )
+
+        def _get_custom_db():
+            session = custom_session_factory()
+            try:
+                yield session
+            finally:
+                session.close()
+
+        application.dependency_overrides[get_db] = _get_custom_db
+
     application.include_router(health_router, prefix="/api/v1")
+    application.include_router(ingestion_router, prefix="/api/v1")
     return application
 
 

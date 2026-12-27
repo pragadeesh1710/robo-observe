@@ -38,7 +38,12 @@ class UploadedFile(Base):
     original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
     file_path: Mapped[str] = mapped_column(String(1024), nullable=False)
     file_size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    file_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True, default=None)
     mime_type: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    storage_mode: Mapped[str] = mapped_column(String(50), nullable=False, default="local")
+    data_origin: Mapped[str] = mapped_column(String(50), nullable=False, default="real")
+    status: Mapped[str] = mapped_column(String(50), nullable=False, default="uploaded")
+    total_records: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
 
     # Relationships with cascading deletes
@@ -81,6 +86,12 @@ class IngestionJob(Base):
         index=True,
     )
     status: Mapped[str] = mapped_column(String(50), nullable=False, default="pending", index=True)
+    stage: Mapped[str] = mapped_column(String(50), nullable=False, default="queued")
+    progress_pct: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    total_topics: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    total_messages: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    processed_records: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    parse_error_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
@@ -219,6 +230,7 @@ class ChatMessage(Base):
     )
     role: Mapped[str] = mapped_column(String(50), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
+    token_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
 
     session: Mapped["ChatSession"] = relationship(back_populates="messages")

@@ -11,13 +11,18 @@ All tables use standard primary keys, indexed foreign keys, UTC timestamps, and 
 
 ### 1.1 `uploaded_files`
 Tracks uploaded MCAP, ROS bag, or robot diagnostic archive files.
-* **Columns:**
+* **Columns (12 total):**
   * `id` (`Integer`, PK, autoincrement): Unique file identifier.
   * `filename` (`String(255)`, NOT NULL): Stored filesystem filename.
   * `original_filename` (`String(255)`, NOT NULL): Original filename uploaded by user.
   * `file_path` (`String(1024)`, NOT NULL): Absolute or relative storage path.
   * `file_size_bytes` (`BigInteger`, NOT NULL): File size in bytes.
+  * `file_hash` (`String(64)`, NULLABLE, indexed): SHA-256 deduplication and verification hash.
   * `mime_type` (`String(128)`, NULLABLE): Detected MIME type.
+  * `storage_mode` (`String(50)`, NOT NULL, default `'local'`): Storage driver.
+  * `data_origin` (`String(50)`, NOT NULL, default `'real'`): Origin selector (`'real'` | `'synthetic'`).
+  * `status` (`String(50)`, NOT NULL, default `'uploaded'`): Upload status.
+  * `total_records` (`Integer`, NOT NULL, default `0`): Parsed record count.
   * `uploaded_at` (`DateTime(timezone=True)`, NOT NULL): Upload timestamp in UTC.
 * **Relationships:**
   * `ingestion_jobs` (`ON DELETE CASCADE`): Child ingestion jobs.
@@ -31,7 +36,13 @@ Tracks asynchronous file ingestion and extraction state.
 * **Columns:**
   * `id` (`Integer`, PK, autoincrement): Unique job identifier.
   * `file_id` (`Integer`, FK `uploaded_files.id`, `ON DELETE CASCADE`, NOT NULL, indexed): Associated file.
-  * `status` (`String(50)`, NOT NULL, indexed): State (`pending`, `processing`, `completed`, `failed`).
+  * `status` (`String(50)`, NOT NULL, indexed): State (`pending`, `queued`, `running`, `completed`, `failed`).
+  * `stage` (`String(50)`, NOT NULL, default `'queued'`): Execution stage.
+  * `progress_pct` (`Float`, NOT NULL, default `0.0`): Progress percentage (0.0 - 100.0).
+  * `total_topics` (`Integer`, NOT NULL, default `0`): Topics parsed count.
+  * `total_messages` (`Integer`, NOT NULL, default `0`): Messages parsed count.
+  * `processed_records` (`Integer`, NOT NULL, default `0`): Total records processed.
+  * `parse_error_count` (`Integer`, NOT NULL, default `0`): Encountered parsing errors count.
   * `error_message` (`Text`, NULLABLE): Diagnostic error details if job failed.
   * `created_at` (`DateTime(timezone=True)`, NOT NULL): Job creation timestamp.
   * `updated_at` (`DateTime(timezone=True)`, NOT NULL): Last state transition timestamp.
