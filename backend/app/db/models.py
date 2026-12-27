@@ -92,6 +92,7 @@ class IngestionJob(Base):
     total_messages: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     processed_records: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     parse_error_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    parse_errors_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True, default=None)
     error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
@@ -143,6 +144,11 @@ class LogRecord(Base):
     component: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
     message: Mapped[str] = mapped_column(Text, nullable=False)
     record_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    timestamp_ns: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True, index=True)
+    raw_timestamp: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    clock_source: Mapped[str] = mapped_column(String(50), nullable=False, default="wall_utc")
+    robot_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True, index=True)
+    source_ref: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
 
     file: Mapped["UploadedFile"] = relationship(back_populates="log_records")
 

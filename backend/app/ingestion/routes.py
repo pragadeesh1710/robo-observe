@@ -34,6 +34,8 @@ class JobStatusResponse(BaseModel):
     progress_pct: float
     total_topics: int
     total_messages: int
+    processed_records: int = 0
+    parse_error_count: int = 0
     error_message: Optional[str] = None
 
 
@@ -44,6 +46,7 @@ class FileListItem(BaseModel):
     file_size_bytes: int
     mime_type: Optional[str] = None
     storage_mode: str
+    data_origin: str = "real"
     status: str
     total_records: int
     uploaded_at: str
@@ -57,7 +60,7 @@ async def upload_file(
     settings: Settings = Depends(get_settings),
     db: Session = Depends(get_db),
 ) -> UploadResponse:
-    """Stream untrusted robotics log file, validate security, check duplicates, and queue worker stub."""
+    """Stream untrusted robotics log file, validate security, check duplicates, and queue worker."""
     if data_origin not in {"real", "synthetic"}:
         raise HTTPException(status_code=400, detail="Invalid data_origin. Must be 'real' or 'synthetic'.")
 
@@ -67,7 +70,11 @@ async def upload_file(
     max_bytes = settings.max_upload_mb * 1_048_576
 
     try:
-        stored_filename, file_path, size_bytes = await save_upload_stream(file, max_bytes)
+        stored_filename, file_path, size_bytes = await save_upload_stream(
+            file,
+            max_bytes,
+            upload_dir_override=settings.upload_dir,
+        )
     except ValueError as e:
         raise HTTPException(status_code=413, detail=str(e))
 
@@ -122,6 +129,7 @@ async def upload_file(
         file_path,
         original_name,
         session_factory=worker_session_factory,
+        robot_id_override=robot_id_override.strip() if robot_id_override and robot_id_override.strip() else None,
     )
 
     return UploadResponse(
@@ -150,6 +158,8 @@ def get_job_status(job_id: int, db: Session = Depends(get_db)) -> JobStatusRespo
         progress_pct=job.progress_pct,
         total_topics=job.total_topics,
         total_messages=job.total_messages,
+        processed_records=job.processed_records,
+        parse_error_count=job.parse_error_count,
         error_message=job.error_message,
     )
 
@@ -166,6 +176,7 @@ def list_files(db: Session = Depends(get_db)) -> List[FileListItem]:
             file_size_bytes=f.file_size_bytes,
             mime_type=f.mime_type,
             storage_mode=f.storage_mode,
+            data_origin=f.data_origin,
             status=f.status,
             total_records=f.total_records,
             uploaded_at=f.uploaded_at.isoformat(),

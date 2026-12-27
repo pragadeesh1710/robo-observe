@@ -2,6 +2,16 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Upload, FileText, AlertCircle, CheckCircle2, Clock, RefreshCw, Database } from 'lucide-react';
 import { uploadFile, fetchJobStatus, fetchFiles, type FileListItem, type JobStatusResponse } from '../api/files';
 
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) {
+    return `${bytes} B`;
+  }
+  if (bytes < 1_048_576) {
+    return `${(bytes / 1024).toFixed(1)} KB`;
+  }
+  return `${(bytes / 1_048_576).toFixed(2)} MB`;
+}
+
 export function FileUploadWorkspace() {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [dataOrigin, setDataOrigin] = useState<'real' | 'synthetic'>('real');
@@ -89,6 +99,8 @@ export function FileUploadWorkspace() {
         progress_pct: 0,
         total_topics: 0,
         total_messages: 0,
+        processed_records: 0,
+        parse_error_count: 0,
         error_message: null,
       });
 
@@ -145,7 +157,7 @@ export function FileUploadWorkspace() {
               <div className="mt-4 inline-flex items-center gap-2 px-3 py-1.5 bg-white border border-slate-300 text-xs font-mono text-slate-800">
                 <FileText className="w-4 h-4 text-slate-500" />
                 <span>{selectedFile.name}</span>
-                <span className="text-slate-400">({Math.round(selectedFile.size / 1024)} KB)</span>
+                <span className="text-slate-400">({formatFileSize(selectedFile.size)})</span>
               </div>
             ) : null}
           </div>
@@ -214,17 +226,33 @@ export function FileUploadWorkspace() {
             </h3>
             <div className="bg-slate-50 border border-slate-200 p-4 space-y-3">
               <div className="flex items-center justify-between text-sm">
-                <span className="font-mono text-xs text-slate-600">Job #{activeJob.job_id}</span>
+                <div className="flex items-center gap-3">
+                  <span className="font-mono text-xs text-slate-600">Job #{activeJob.job_id}</span>
+                  {typeof activeJob.processed_records === 'number' && activeJob.processed_records > 0 ? (
+                    <span className="font-mono text-xs text-slate-500">
+                      {activeJob.processed_records} records parsed
+                      {activeJob.parse_error_count ? ` (${activeJob.parse_error_count} malformed lines skipped)` : ''}
+                    </span>
+                  ) : null}
+                </div>
                 <span
                   className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 text-xs font-medium uppercase tracking-wide ${
                     activeJob.status === 'completed'
                       ? 'bg-emerald-100 text-emerald-800'
-                      : activeJob.status === 'failed'
-                        ? 'bg-rose-100 text-rose-800'
-                        : 'bg-blue-100 text-blue-800'
+                      : activeJob.status === 'partial'
+                        ? 'bg-amber-100 text-amber-800'
+                        : activeJob.status === 'failed'
+                          ? 'bg-rose-100 text-rose-800'
+                          : 'bg-blue-100 text-blue-800'
                   }`}
                 >
-                  {activeJob.status === 'completed' ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Clock className="w-3.5 h-3.5 animate-spin" />}
+                  {activeJob.status === 'completed' ? (
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                  ) : activeJob.status === 'partial' || activeJob.status === 'failed' ? (
+                    <AlertCircle className="w-3.5 h-3.5" />
+                  ) : (
+                    <Clock className="w-3.5 h-3.5 animate-spin" />
+                  )}
                   {activeJob.status}
                 </span>
               </div>
@@ -237,8 +265,16 @@ export function FileUploadWorkspace() {
 
               <div className="w-full bg-slate-200 h-2 overflow-hidden">
                 <div
-                  className="bg-slate-900 h-full transition-all duration-300"
-                  style={{ width: `${Math.max(activeJob.progress_pct, 5)}%` }}
+                  className={`h-full transition-all duration-300 ${
+                    activeJob.status === 'completed'
+                      ? 'bg-emerald-600'
+                      : activeJob.status === 'partial'
+                        ? 'bg-amber-500'
+                        : activeJob.status === 'failed'
+                          ? 'bg-rose-600'
+                          : 'bg-slate-900'
+                  }`}
+                  style={{ width: `${activeJob.status === 'failed' ? 100 : Math.max(activeJob.progress_pct, 5)}%` }}
                 />
               </div>
             </div>
@@ -274,6 +310,7 @@ export function FileUploadWorkspace() {
               <thead>
                 <tr className="border-b border-slate-200 text-xs font-semibold text-slate-500 uppercase tracking-wider">
                   <th className="py-3 px-4">Filename</th>
+                  <th className="py-3 px-4">Origin</th>
                   <th className="py-3 px-4">Size</th>
                   <th className="py-3 px-4">Status</th>
                   <th className="py-3 px-4">Records</th>
@@ -287,9 +324,30 @@ export function FileUploadWorkspace() {
                       <FileText className="w-4 h-4 text-slate-400 shrink-0" />
                       <span className="truncate max-w-xs">{file.original_filename}</span>
                     </td>
-                    <td className="py-3 px-4 text-slate-600">{Math.round(file.file_size_bytes / 1024)} KB</td>
                     <td className="py-3 px-4">
-                      <span className="inline-flex items-center px-2 py-0.5 font-medium bg-slate-100 text-slate-800">
+                      <span
+                        className={`inline-flex items-center px-2 py-0.5 font-sans text-xs font-medium ${
+                          file.data_origin === 'synthetic'
+                            ? 'bg-amber-100 text-amber-900 border border-amber-200'
+                            : 'bg-slate-100 text-slate-700'
+                        }`}
+                      >
+                        {file.data_origin === 'synthetic' ? 'Synthetic Test Fixture' : 'Real Recording'}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4 text-slate-600">{formatFileSize(file.file_size_bytes)}</td>
+                    <td className="py-3 px-4">
+                      <span
+                        className={`inline-flex items-center px-2 py-0.5 font-medium ${
+                          file.status === 'ready'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : file.status === 'partial'
+                              ? 'bg-amber-100 text-amber-800'
+                              : file.status === 'failed'
+                                ? 'bg-rose-100 text-rose-800'
+                                : 'bg-slate-100 text-slate-800'
+                        }`}
+                      >
                         {file.status}
                       </span>
                     </td>

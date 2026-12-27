@@ -22,6 +22,8 @@ export interface JobStatusResponse {
   progress_pct: number;
   total_topics: number;
   total_messages: number;
+  processed_records?: number;
+  parse_error_count?: number;
   error_message: string | null;
 }
 
@@ -32,6 +34,7 @@ export interface FileListItem {
   file_size_bytes: number;
   mime_type: string | null;
   storage_mode: string;
+  data_origin?: string;
   status: string;
   total_records: number;
   uploaded_at: string;

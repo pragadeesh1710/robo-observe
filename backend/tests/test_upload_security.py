@@ -1,4 +1,4 @@
-"""Automated tests for Week 3 upload security, magic bytes, streaming size limits, and stub worker behavior."""
+"""Automated tests for upload security, magic bytes, streaming size limits, and worker behavior."""
 
 import io
 import pathlib
@@ -7,12 +7,8 @@ from collections.abc import Generator
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy.engine import Engine
-from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import Settings
-from app.db.init_db import init_db
-from app.db.session import create_db_engine
 from app.main import create_app
 
 
@@ -36,8 +32,8 @@ def test_app_client(tmp_path: pathlib.Path) -> Generator[tuple[TestClient, pathl
         yield client, upload_dir
 
 
-def test_valid_log_upload_returns_202_and_stub_worker_failure(test_app_client: tuple[TestClient, pathlib.Path]) -> None:
-    """Test valid .log upload returns 202, queues job, and worker transitions job to failed with parser not implemented."""
+def test_valid_log_upload_returns_202_and_completes(test_app_client: tuple[TestClient, pathlib.Path]) -> None:
+    """Test valid .log upload returns 202, queues job, and worker parses to completed."""
     client, _ = test_app_client
 
     log_content = b"[INFO] [1700000000.123456789] [nav]: robot_navigation_timeout_test started\n"
@@ -57,7 +53,36 @@ def test_valid_log_upload_returns_202_and_stub_worker_failure(test_app_client: t
 
     job_id = data["job_id"]
 
-    # Poll job status until worker completes stub execution (running -> failed)
+    # Poll job status until worker completes execution
+    max_retries = 20
+    job_data = {}
+    for _ in range(max_retries):
+        job_res = client.get(f"/api/v1/jobs/{job_id}")
+        assert job_res.status_code == 200
+        job_data = job_res.json()
+        if job_data["status"] == "completed":
+            break
+        time.sleep(0.1)
+
+    assert job_data["status"] == "completed"
+    assert job_data["progress_pct"] == 100.0
+
+
+def test_unimplemented_format_returns_stub_worker_failure(test_app_client: tuple[TestClient, pathlib.Path]) -> None:
+    """Test format without parser yet (e.g. .csv before Week 5) transitions job to failed."""
+    client, _ = test_app_client
+
+    csv_content = b"timestamp,metric,value\n1700000000,battery,98.5\n"
+    response = client.post(
+        "/api/v1/files/upload",
+        files={"file": ("telemetry.csv", io.BytesIO(csv_content), "text/csv")},
+        data={"data_origin": "synthetic"},
+    )
+
+    assert response.status_code == 202
+    data = response.json()
+    job_id = data["job_id"]
+
     max_retries = 20
     job_data = {}
     for _ in range(max_retries):
@@ -69,7 +94,7 @@ def test_valid_log_upload_returns_202_and_stub_worker_failure(test_app_client: t
         time.sleep(0.1)
 
     assert job_data["status"] == "failed"
-    assert "Parser not yet implemented" in job_data["error_message"]
+    assert "Parser not yet implemented for format '.csv'" in job_data["error_message"]
 
 
 def test_oversized_upload_returns_413(test_app_client: tuple[TestClient, pathlib.Path]) -> None:
