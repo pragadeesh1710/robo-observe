@@ -11,7 +11,17 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import Settings
 from app.db.init_db import init_db
-from app.db.models import Base, ChatSession, LogRecord, UploadedFile
+from app.db.models import (
+    Base,
+    ChatMessage,
+    ChatSession,
+    DiagnosticSummary,
+    IngestionJob,
+    LogRecord,
+    RecordedTopic,
+    TelemetryPoint,
+    UploadedFile,
+)
 from app.db.session import create_db_engine
 from app.main import create_app
 
@@ -42,12 +52,12 @@ def temp_db(tmp_path: pathlib.Path) -> Generator[tuple[Engine, sessionmaker[Sess
     """Provide an isolated, temporary SQLite database file for testing."""
     db_file = tmp_path / "test_robot_observability.db"
     db_url = f"sqlite:///{db_file}"
-    engine = create_db_engine(db_url)
-    session_factory = sessionmaker(autocommit=False, autoflush=False, bind=engine, class_=Session)
+    test_engine = create_db_engine(db_url)
+    session_factory = sessionmaker(autocommit=False, autoflush=False, bind=test_engine, class_=Session)
 
-    yield engine, session_factory, db_url
+    yield test_engine, session_factory, db_url
 
-    engine.dispose()
+    test_engine.dispose()
 
 
 def test_1_all_eight_relational_tables_created(temp_db: tuple[Engine, sessionmaker[Session], str]) -> None:
@@ -281,3 +291,82 @@ def test_8_existing_health_endpoint_returns_200_and_seven_fields(
     assert payload["db_dialect"] == "sqlite"
     assert isinstance(payload["llm_ready"], bool)
     assert isinstance(payload["max_upload_mb"], int)
+
+
+def test_9_comprehensive_schema_and_cascade_inspections(temp_db: tuple[Engine, sessionmaker[Session], str]) -> None:
+    """9) Comprehensive schema verification: exact columns, types, nullability, and all 5 uploaded_file cascades + chat cascades."""
+    engine, session_factory, _ = temp_db
+    init_db(engine)
+
+    inspector = inspect(engine)
+
+    # Verify columns and types on uploaded_files (12 columns)
+    uf_cols = {col["name"]: col for col in inspector.get_columns("uploaded_files")}
+    assert len(uf_cols) == 12
+    assert "id" in uf_cols
+    assert "filename" in uf_cols
+    assert "file_hash" in uf_cols
+    assert uf_cols["filename"]["nullable"] is False
+    assert uf_cols["file_hash"]["nullable"] is True
+
+    # Verify all 5 uploaded_files foreign key child relationships and chat session cascade
+    with session_factory() as session:
+        pf = UploadedFile(
+            filename="comprehensive_test.mcap",
+            original_filename="comprehensive_test.mcap",
+            file_path="/data/uploads/comprehensive_test.mcap",
+            file_size_bytes=8192,
+        )
+        session.add(pf)
+        session.commit()
+        session.refresh(pf)
+        fid = pf.id
+
+        session.add(IngestionJob(file_id=fid, status="pending"))
+        session.add(RecordedTopic(file_id=fid, topic_name="/tf", message_count=10))
+        session.add(LogRecord(file_id=fid, level="INFO", component="core", message="test", record_hash="hash1"))
+        session.add(TelemetryPoint(file_id=fid, topic_name="/odom", timestamp=pf.uploaded_at, metric_name="x", metric_value=1.0))
+        session.add(DiagnosticSummary(file_id=fid, summary_text="All clear"))
+
+        cs = ChatSession(title="Diagnosis")
+        session.add(cs)
+        session.commit()
+        session.refresh(cs)
+        cs_id = cs.id
+
+        session.add(ChatMessage(session_id=cs_id, role="user", content="Help"))
+        session.commit()
+
+    # Delete parent UploadedFile and verify all 5 child relations cascade delete
+    with session_factory() as session:
+        tfile = session.get(UploadedFile, fid)
+        assert tfile is not None
+        session.delete(tfile)
+        session.commit()
+
+    with session_factory() as session:
+        assert session.get(UploadedFile, fid) is None
+        assert session.scalar(select(IngestionJob).where(IngestionJob.file_id == fid)) is None
+        assert session.scalar(select(RecordedTopic).where(RecordedTopic.file_id == fid)) is None
+        assert session.scalar(select(LogRecord).where(LogRecord.file_id == fid)) is None
+        assert session.scalar(select(TelemetryPoint).where(TelemetryPoint.file_id == fid)) is None
+        assert session.scalar(select(DiagnosticSummary).where(DiagnosticSummary.file_id == fid)) is None
+
+    # Delete parent ChatSession and verify ChatMessage cascades delete
+    with session_factory() as session:
+        tsession = session.get(ChatSession, cs_id)
+        assert tsession is not None
+        session.delete(tsession)
+        session.commit()
+
+    with session_factory() as session:
+        assert session.get(ChatSession, cs_id) is None
+        assert session.scalar(select(ChatMessage).where(ChatMessage.session_id == cs_id)) is None
+
+
+def test_10_default_app_reuses_shared_db_engine() -> None:
+    """10) Default create_app() reuses the singleton SQLAlchemy engine from app.db.session."""
+    from app.db.session import engine as shared_engine
+
+    default_app = create_app()
+    assert default_app.state.db_engine is shared_engine

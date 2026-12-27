@@ -8,20 +8,30 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.v1.health import router as health_router
 from app.config import Settings, get_settings
 from app.db.init_db import init_db
-from app.db.session import create_db_engine
+from app.db.session import create_db_engine, engine as default_engine
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Build and configure the FastAPI application instance."""
     runtime_settings = settings if settings is not None else get_settings()
+    use_default_engine = (
+        settings is None or runtime_settings.database_url == str(default_engine.url)
+    )
+    app_engine = (
+        default_engine
+        if use_default_engine
+        else create_db_engine(runtime_settings.database_url)
+    )
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         # Initialise database tables and FTS5 triggers during startup.
         # Errors are intentionally not swallowed so failure is evident immediately.
-        target_engine = create_db_engine(runtime_settings.database_url)
-        init_db(target_engine)
-        yield
+        init_db(app_engine)
+        try:
+            yield
+        finally:
+            app_engine.dispose()
 
     application = FastAPI(
         title="Robo-Observe API",
@@ -32,6 +42,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         ),
         lifespan=lifespan,
     )
+    application.state.db_engine = app_engine
 
     application.add_middleware(
         CORSMiddleware,

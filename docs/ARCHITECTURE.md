@@ -119,3 +119,23 @@ CREATE VIRTUAL TABLE IF NOT EXISTS log_records_fts USING fts5(
 ### 2.3 Idempotent Synchronization Triggers
 * **AFTER INSERT:** Synchronizes new log messages and components into `log_records_fts`.
 * **AFTER DELETE:** Emits FTS5 `'delete'` command to de-index deleted records automatically.
+
+---
+
+## 3. Implementation Decisions & Defaults
+
+Because the original verbatim SQL DDL was not present in the repository at the start of Week 2, the following defaults, timestamp rules, and constraints in `backend/app/db/models.py` are **recorded implementation decisions** rather than original blueprint guarantees:
+
+* **UUID Generation:** `uploaded_files.id` uses `String(36)` populated by Python `uuid.uuid4()` (`default=generate_uuid`).
+* **Session Title Default:** `chat_sessions.title` defaults to `"New Diagnostic Session"`.
+* **Automatic UTC Timestamps:** `default=utc_now` (and `onupdate=utc_now` on `ingestion_jobs.updated_at`) are applied to:
+  * `uploaded_files.uploaded_at`
+  * `ingestion_jobs.created_at`, `ingestion_jobs.updated_at`
+  * `log_records.timestamp`, `log_records.created_at`
+  * `telemetry_points.timestamp`
+  * `diagnostic_summaries.generated_at`
+  * `chat_sessions.created_at`
+  * `chat_messages.created_at`
+* **Scalar Defaults:** `uploaded_files.storage_mode = "local"`, `uploaded_files.status = "uploaded"`, `uploaded_files.total_records = 0`, `ingestion_jobs.status = "pending"`, `ingestion_jobs.stage = "queued"`, `ingestion_jobs.progress_pct = 0.0`, `ingestion_jobs.total_topics = 0`, `ingestion_jobs.total_messages = 0`, `recorded_topics.message_count = 0`, `diagnostic_summaries.status = "completed"`, `diagnostic_summaries.anomaly_count = 0`, and `chat_messages.token_count = 0`.
+* **Chat Independence:** `chat_sessions` intentionally has no `file_id` foreign key to `uploaded_files`.
+* **Engine Lifecycle:** Default startup reuses the singleton `engine` from `backend/app/db/session.py`, stores it on `app.state.db_engine`, and disposes pooled connections during FastAPI lifespan shutdown.
